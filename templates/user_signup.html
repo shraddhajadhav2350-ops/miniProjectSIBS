@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>User Sign Up | Smart Store</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="auth-body">
+
+    <div class="auth-card">
+        <h2>📝 Create User Account</h2>
+        
+        {% if error %}
+            <div class="auth-error" style="background-color: #fee2e2; border: 1px solid #fecaca; color: #dc2626; padding: 10px; border-radius: 6px; margin-bottom: 15px; font-size: 0.9rem; text-align: center;">
+                ⚠️ {{ error }}
+            </div>
+        {% endif %}
+
+        <form action="/user-signup" method="POST">
+            <div class="auth-group">
+                <label>Choose Username:</label>
+                <input type="text" name="username" required autocomplete="username" autofocus placeholder="e.g. customer1">
+            </div>
+            <div class="auth-group">
+                <label>Choose Password:</label>
+                <input type="password" name="password" required minlength="6" autocomplete="new-password" placeholder="••••••••">
+            </div>
+            <button type="submit" class="btn btn-success" style="width: 100%; margin-top: 10px;">Sign Up</button>
+        </form>
+        <p class="auth-footer" style="margin-top: 15px; text-align: center;">Already registered? <a href="/user-login">User Login</a></p>
+    </div>
+
+</body>
+</html>

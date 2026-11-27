@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>User Login | Smart Store</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="auth-body">
+
+    <div class="auth-card">
+        <h2>👤 User Login</h2>
+        {% if error %}
+            <p class="auth-error">{{ error }}</p>
+        {% endif %}
+        <form action="/user-login" method="POST">
+            <div class="auth-group">
+                <label>Username:</label>
+                <input type="text" name="username" required autocomplete="username" autofocus placeholder="Enter username">
+            </div>
+            <div class="auth-group">
+                <label>Password:</label>
+                <input type="password" name="password" required autocomplete="current-password" placeholder="••••••••">
+            </div>
+            <button type="submit" class="btn btn-primary" style="width: 100%; margin-top: 10px;">Login</button>
+        </form>
+        <p class="auth-footer" style="margin-top: 15px;">Don't have an account? <a href="/user-signup">Sign Up</a></p>
+        <p class="auth-footer" style="margin-top: 5px;"><a href="/login">Staff Login</a> | <a href="/admin-login">Admin Portal</a></p>
+    </div>
+
+</body>
+</html>

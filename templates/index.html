@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Inventory & Billing System</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        @media print {
+            body * { visibility: hidden; }
+            #invoice-receipt, #invoice-receipt * { visibility: visible; }
+            #invoice-receipt {
+                position: absolute; left: 0; top: 0; width: 100vw !important; height: 100vh !important;
+                max-width: 100% !important; margin: 0 !important; padding: 50px !important; 
+                box-shadow: none !important; border: none !important; display: flex !important; 
+                flex-direction: column !important; justify-content: center !important; background: white !important;
+                font-size: 1.4rem !important;
+            }
+            #invoice-receipt h2 { font-size: 2.2rem !important; }
+            #invoice-receipt table { width: 100% !important; font-size: 1.2rem !important; }
+            #invoice-receipt th, #invoice-receipt td { padding: 15px !important; }
+            #invoice-receipt button, #invoice-receipt a { display: none !important; }
+        }
+        @keyframes modalPop {
+            from { transform: scale(0.95); opacity: 0; }
+            to { transform: scale(1); opacity: 1; }
+        }
+        .pay-details-container {
+            margin-top: 10px;
+            padding: 10px;
+            background: #fff;
+            border-radius: 6px;
+            border: 1px solid #e2e8f0;
+        }
+    </style>
+</head>
+<body>
+    <header class="navbar">
+        <div class="logo">⚡ Smart Inventory & Billing System</div>
+        <div class="user-badge">
+            <span>👤 Welcome, <strong>{{ username }}</strong> (<span style="text-transform: uppercase; color: {% if role == 'admin' %}#38bdf8{% else %}#cbd5e1{% endif %};">{{ role }}</span>)</span>
+            <span class="stats-badge">Total Products: {{ total_count }}</span>
+            
+            {% if role != 'user' %}
+                <button onclick="openStaffTransactionsModal()" class="btn-logout" style="background-color: #059669; border: none; cursor: pointer; margin-right: 5px;">📋 Customer Details & Items Sold</button>
+            {% endif %}
+
+            {% if role == 'admin' %}
+                <a href="/admin/dashboard" class="btn-logout" style="background-color: #2563eb;">Admin Panel</a>
+            {% endif %}
+            <a href="/logout" class="btn-logout">Logout</a>
+        </div>
+    </header>
+
+    <div class="main-container">
+        <div class="grid-layout">
+            
+            <div class="left-column card">
+                <h2>📚 Product Directory</h2>
+
+                <div class="filter-bar">
+                    <div class="filter-group">
+                        <label>Category:</label>
+                        <select id="category-filter" onchange="filterProductsDropdown()">
+                            <option value="All" {% if active_category == 'All' %}selected{% endif %}>All Categories</option>
+                            {% for category_name in categorized_inventory.keys() %}
+                                <option value="{{ category_name }}" {% if active_category == category_name %}selected{% endif %}>{{ category_name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="filter-group search-group">
+                        <label>Search Inventory:</label>
+                        <input type="text" id="product-search" placeholder="🔍 Search any item by name, ID, or details..." onkeyup="filterProducts()">
+                    </div>
+                </div>
+
+                <div class="category-tabs">
+                    <button class="tab-btn {% if active_category == 'All' %}active{% endif %}" onclick="selectCategoryTab(event, 'All')">All Items</button>
+                    {% for category_name in categorized_inventory.keys() %}
+                        <button class="tab-btn {% if active_category == category_name %}active{% endif %}" onclick="selectCategoryTab(event, '{{ category_name }}')">
+                            {{ category_name }}
+                        </button>
+                    {% endfor %}
+                </div>
+
+                {% if subcategories %}
+                <div class="my-3" style="margin: 10px 0;">
+                    <span class="text-muted fw-bold me-2" style="font-size: 0.85rem; color: #64748b; font-weight: 600;">Filter Subcategory:</span>
+                    <a href="{{ url_for('home', category=active_category, sub='All') }}" style="display: inline-block; padding: 4px 10px; margin: 2px; font-size: 0.8rem; border-radius: 4px; text-decoration: none; {% if active_sub == 'All' %}background-color: #2563eb; color: white;{% else %}background-color: #e2e8f0; color: #334155;{% endif %}">All Subcategories</a>
+                    {% for sub in subcategories %}
+                        <a href="{{ url_for('home', category=active_category, sub=sub) }}" style="display: inline-block; padding: 4px 10px; margin: 2px; font-size: 0.8rem; border-radius: 4px; text-decoration: none; {% if active_sub == sub %}background-color: #2563eb; color: white;{% else %}background-color: #e2e8f0; color: #334155;{% endif %}">{{ sub }}</a>
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                <div class="table-scroll-container">
+                    <table class="inventory-table">
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Cover</th>
+                                <th>Product / Title</th>
+                                <th>Category & Details</th>
+                                <th>Format / Type</th>
+                                <th>Specs / Info</th>
+                                <th>Price (₹)</th>
+                                <th>Stock</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% set display_items = [] %}
+                            {% if active_category == 'All' %}
+                                {% for cat, items in categorized_inventory.items() %}
+                                    {% set _ = display_items.extend(items) %}
+                                {% endfor %}
+                            {% else %}
+                                {% set _ = display_items.extend(categorized_inventory.get(active_category, [])) %}
+                            {% endif %}
+
+                            {% for item in display_items %}
+                            <tr class="product-row" data-category="{{ item['category'] }}">
+                                <td>#{{ item['id'] }}</td>
+                                <td><img src="{{ item['image_url'] }}" alt="Cover" style="width: 45px; height: 45px; object-fit: cover; border-radius: 4px;"></td>
+                                <td>
+                                    <strong onclick="openProductModal('{{ item['id'] }}', '{{ item['name'] | escape }}', {{ item['price'] }}, {{ item['quantity'] }}, '{{ item['image_url'] }}', '{{ item['category'] }}', '{{ item['colors'] }}', '{{ item['sizes'] }}')" style="cursor: pointer; color: #2563eb; text-decoration: underline;">
+                                        {{ item['name'] }}
+                                    </strong>
+                                </td>
+                                <td><span class="cat-tag">{{ item['category'] }}</span></td>
+                                <td>{{ item['sub_style'] }}</td>
+                                <td>{{ item['colors'] }}</td>
+                                <td>₹{{ "%.2f"|format(item['price']) }}</td>
+                                <td>
+                                    {% if item['quantity'] <= 0 %}
+                                        <span id="stock-badge-{{ item['id'] }}" class="stock-badge low-stock" style="color: #dc2626;">0 (Out)</span>
+                                    {% elif item['quantity'] <= 5 %}
+                                        <span id="stock-badge-{{ item['id'] }}" class="stock-badge low-stock">{{ item['quantity'] }} (Low)</span>
+                                    {% else %}
+                                        <span id="stock-badge-{{ item['id'] }}" class="stock-badge normal-stock">{{ item['quantity'] }} Left</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% if item['quantity'] <= 0 %}
+                                        <button type="button" class="btn btn-danger" onclick="handleOutOfStock()" style="background-color: #dc2626; color: white; padding: 6px 12px; border-radius: 4px; border: none; cursor: pointer; font-size: 0.85rem;">Out of Stock</button>
+                                    {% else %}
+                                        <button type="button" class="btn btn-primary" onclick="addToCart({{ item['id'] }}, '{{ item['name'] | escape }}', {{ item['price'] }}, {{ item['quantity'] }}, '{{ item['image_url'] }}')" style="background-color: #2563eb; color: white; padding: 6px 12px; border-radius: 4px; border: none; cursor: pointer; font-size: 0.85rem;">Add</button>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="right-column card sticky-billing">
+                <h2>🛒 Quick Billing</h2>
+                
+                <div class="customer-info-box">
+                    <div class="form-row-custom">
+                        <div>
+                            <label>Customer Name:</label>
+                            <input type="text" id="cust-name" placeholder="Walk-in Customer">
+                        </div>
+                        <div>
+                            <label>Phone Number:</label>
+                            <input type="text" id="cust-phone" placeholder="9876543210">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="billing-controls">
+                    <label>Selected Product:</label>
+                    <select id="item-select">
+                        {% for category_name, items in categorized_inventory.items() %}
+                            <optgroup label="--- {{ category_name }} ---">
+                                {% for item in items %}
+                                    <option value="{{ item.id }}" data-name="{{ item.name }}" data-price="{{ item.price }}" data-stock="{{ item.quantity }}" data-img="{{ item.image_url }}">
+                                        [{{ category_name }}] {{ item.name }} — ₹{{ "%.2f"|format(item.price) }} (Stock: {{ item.quantity }})
+                                    </option>
+                                {% endfor %}
+                            </optgroup>
+                        {% endfor %}
+                    </select>
+
+                    <button onclick="addToCartManual()" class="btn btn-primary">Add Selected to Cart</button>
+                </div>
+
+                <h3>Cart Overview</h3>
+                <div class="cart-scroll-container">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Item</th>
+                                <th>Qty</th>
+                                <th>Total</th>
+                                <th>Remove</th>
+                            </tr>
+                        </thead>
+                        <tbody id="cart-body"></tbody>
+                    </table>
+                </div>
+
+                <button onclick="processCheckout()" class="btn btn-success" style="width: 100%; margin-top: 15px;">Calculate Total & Checkout</button>
+
+                <!-- Payment Options with Smart Store QR Code -->
+                <div id="payment-section" style="display: none; margin-top: 15px; padding: 15px; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 8px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                        <h3 style="margin: 0; font-size: 1rem; color: #1e293b;">Select Payment Mode & Details</h3>
+                    </div>
+                    <div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px;">
+                        <label style="cursor: pointer; font-size: 0.9rem;"><input type="radio" name="pay-mode" value="Cash (Offline)" onclick="togglePaymentFields('cash')" checked> 💵 Cash (Offline)</label>
+                        <label style="cursor: pointer; font-size: 0.9rem;"><input type="radio" name="pay-mode" value="UPI / QR Code (Online)" onclick="togglePaymentFields('upi')"> 📱 UPI / QR Code (Online)</label>
+                        <label style="cursor: pointer; font-size: 0.9rem;"><input type="radio" name="pay-mode" value="Credit/Debit Card (Online)" onclick="togglePaymentFields('card')"> 💳 Credit / Debit Card (Online)</label>
+                    </div>
+
+                    <div id="upi-fields" class="pay-details-container" style="display: none;">
+                        <label style="font-size: 0.85rem; font-weight: bold; color: #334155;">Customer's UPI Mobile Number / VPA:</label>
+                        <input type="text" id="upi-mobile" placeholder="Enter UPI Mobile or ID (e.g. 9876543210@paytm)" style="width: 100%; padding: 6px; margin-top: 4px; margin-bottom: 10px; border: 1px solid #cbd5e1; border-radius: 4px;">
+                        
+                        <div style="text-align: center; background: #fff; padding: 10px; border: 1px dashed #cbd5e1; border-radius: 6px;">
+                            <p style="margin: 0 0 4px 0; font-size: 0.8rem; font-weight: bold; color: #475569;">Scan QR Code to Pay via GPay / PhonePe / Paytm</p>
+                            <p style="margin: 0 0 8px 0; font-size: 0.85rem; color: #2563eb; font-weight: bold;">Store UPI Mobile: 9876543210</p>
+                            <img src="https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=upi://pay?pa=9876543210@upi&pn=SmartStore" alt="Payment QR Scanner" style="width: 110px; height: 110px;">
+                        </div>
+                    </div>
+
+                    <div id="card-fields" class="pay-details-container" style="display: none;">
+                        <label style="font-size: 0.85rem; font-weight: bold; color: #334155;">Card Number:</label>
+                        <input type="text" id="card-number" placeholder="4111 2222 3333 4444" maxlength="19" style="width: 100%; padding: 6px; margin-top: 4px; margin-bottom: 8px; border: 1px solid #cbd5e1; border-radius: 4px;">
+                        <div style="display: flex; gap: 8px;">
+                            <div style="flex: 1;">
+                                <label style="font-size: 0.8rem; font-weight: bold; color: #334155;">Expiry (MM/YY):</label>
+                                <input type="text" id="card-expiry" placeholder="MM/YY" maxlength="5" style="width: 100%; padding: 6px; margin-top: 4px; border: 1px solid #cbd5e1; border-radius: 4px;">
+                            </div>
+                            <div style="flex: 1;">
+                                <label style="font-size: 0.8rem; font-weight: bold; color: #334155;">CVV:</label>
+                                <input type="password" id="card-cvv" placeholder="123" maxlength="4" style="width: 100%; padding: 6px; margin-top: 4px; border: 1px solid #cbd5e1; border-radius: 4px;">
+                            </div>
+                        </div>
+                    </div>
+
+                    <button onclick="confirmPaymentAndGenerateReceipt()" class="btn btn-primary" style="width: 100%; background: #16a34a; font-weight: bold; margin-top: 10px;">Confirm Payment & Generate Bill</button>
+                </div>
+
+                <!-- Receipt Output -->
+                <div id="invoice-receipt" class="invoice-box" style="display: none;">
+                    <div class="receipt-header" style="display: flex; justify-content: space-between; align-items: center;">
+                        <div>
+                            <h2>⚡ Store Receipt</h2>
+                            <p style="margin: 0; font-size: 0.85rem;">Date: <span id="receipt-date"></span></p>
+                        </div>
+                        <button onclick="changePaymentMode()" class="btn btn-sm" style="background: #e2e8f0; color: #1e293b; border: none; padding: 5px 10px; border-radius: 4px; font-size: 0.8rem; cursor: pointer; font-weight: bold;">🔄 Change Payment</button>
+                    </div>
+                    <hr>
+                    <div class="receipt-cust-info">
+                        <p><strong>Customer:</strong> <span id="rec-cust-name">N/A</span></p>
+                        <p><strong>Phone:</strong> <span id="rec-cust-phone">N/A</span></p>
+                        <p><strong>Payment Mode:</strong> <span id="rec-pay-mode" style="color: #2563eb; font-weight: bold;">N/A</span></p>
+                        <p id="rec-pay-detail-row" style="display:none;"><strong>Payment Details:</strong> <span id="rec-pay-detail-val">N/A</span></p>
+                    </div>
+                    <hr>
+                    <div id="receipt-items-list"></div>
+                    <hr>
+                    <div class="receipt-line"><span>Subtotal:</span> <span>₹<span id="subtotal">0.00</span></span></div>
+                    <div class="receipt-line"><span>CGST (9%):</span> <span>+₹<span id="cgst">0.00</span></span></div>
+                    <div class="receipt-line"><span>SGST (9%):</span> <span>+₹<span id="sgst">0.00</span></span></div>
+                    <hr>
+                    <div class="receipt-line grand-total"><span>Grand Total:</span> <span>₹<span id="grand-total">0.00</span></span></div>
+                    
+                    <button onclick="window.print()" class="btn btn-print" style="margin-top: 15px;">🖨️ Print Receipt</button>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Staff Transactions Modal -->
+    <div id="staffTransactionsModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); z-index: 1000; justify-content: center; align-items: center; overflow-y: auto; padding: 20px;">
+        <div class="card" style="background: #fff; width: 100%; max-width: 950px; border-radius: 12px; box-shadow: 0 15px 35px rgba(0,0,0,0.3); overflow: hidden; display: flex; flex-direction: column; position: relative; max-height: 85vh;">
+            <div style="display: flex; justify-content: space-between; align-items: center; padding: 20px 25px; border-bottom: 1px solid #e2e8f0; background: #f8fafc;">
+                <h3 style="margin: 0; color: #1e293b; font-size: 1.2rem;">📋 Customer Details, Payment Modes & Items Sold Summary</h3>
+                <button onclick="closeStaffTransactionsModal()" style="background: #f1f5f9; border: none; font-size: 1.2rem; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; display: flex; align-items: center; justify-content: center; color: #334155;">✕</button>
+            </div>
+            <div style="padding: 20px 25px; overflow-y: auto;">
+                <p style="color: #64748b; font-size: 0.9rem; margin-top: 0;">Review all past counter sales, registered customer phone numbers, payment modes, and complete itemized lists sold.</p>
+                <table style="width: 100%; border-collapse: collapse; font-size: 0.9rem;">
+                    <thead>
+                        <tr style="background: #f1f5f9; text-align: left; border-bottom: 2px solid #cbd5e1;">
+                            <th style="padding: 10px;">ID</th>
+                            <th style="padding: 10px;">Customer Name & Phone</th>
+                            <th style="padding: 10px;">Payment Mode</th>
+                            <th style="padding: 10px;">Items Sold Summary</th>
+                            <th style="padding: 10px;">Total (₹)</th>
+                            <th style="padding: 10px; text-align: center;">PDF Bill</th>
+                        </tr>
+                    </thead>
+                    <tbody id="staff-receipts-table-body"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Product Detail Modal -->
+    <div id="productModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); z-index: 1000; justify-content: center; align-items: center; overflow-y: auto; padding: 20px;">
+        <div class="card" style="background: #fff; width: 100%; max-width: 950px; border-radius: 12px; box-shadow: 0 15px 35px rgba(0,0,0,0.3); overflow: hidden; display: flex; flex-direction: column; position: relative; animation: modalPop 0.3s ease; max-height: 90vh;">
+            
+            <button onclick="closeProductModal()" style="position: absolute; top: 15px; right: 15px; background: #f1f5f9; border: none; font-size: 1.2rem; width: 36px; height: 36px; border-radius: 50%; cursor: pointer; z-index: 10; display: flex; align-items: center; justify-content: center; color: #334155;">✕</button>
+
+            <div style="display: flex; flex-wrap: wrap; padding: 30px; gap: 30px; overflow-y: auto; align-items: flex-start;">
+                <div style="flex: 1; min-width: 280px; display: flex; flex-direction: column; align-items: center;">
+                    <div style="width: 100%; height: 380px; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; display: flex; align-items: center; justify-content: center; background: #ffffff; margin-bottom: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.05);">
+                        <img id="modal-img" src="" alt="Product Preview" style="width: 100%; height: 100%; object-fit: contain; padding: 10px;">
+                    </div>
+                    <button id="modal-add-btn" class="btn btn-primary" style="width: 100%; padding: 14px; font-size: 1rem; font-weight: bold; background: #ff9f00; border: none; color: #fff; border-radius: 6px; cursor: pointer; box-shadow: 0 4px 10px rgba(255,159,0,0.3);">🛒 ADD TO CART</button>
+                </div>
+
+                <div style="flex: 1.3; min-width: 300px; display: flex; flex-direction: column;">
+                    <span id="modal-category" style="background: #eff6ff; color: #2563eb; padding: 4px 10px; border-radius: 4px; font-size: 0.75rem; font-weight: bold; width: max-content; margin-bottom: 8px;"></span>
+                    <h2 id="modal-title" style="font-size: 1.4rem; color: #1e293b; margin: 0 0 10px 0; font-weight: 700;"></h2>
+                    
+                    <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 12px;">
+                        <span style="background: #388e3c; color: #fff; padding: 2px 8px; border-radius: 4px; font-size: 0.85rem; font-weight: bold;">4.3 ★</span>
+                        <span id="modalReviewCount" style="color: #64748b; font-size: 0.85rem;">(120 Ratings & Reviews)</span>
+                    </div>
+
+                    <div id="modal-price" style="font-size: 1.8rem; font-weight: 800; color: #111827; margin-bottom: 10px;"></div>
+                    <div id="modal-stock" style="font-size: 0.9rem; font-weight: 600; color: #16a34a; margin-bottom: 20px;"></div>
+
+                    <div style="margin-bottom: 15px;" id="colors-section">
+                        <label style="display: block; font-size: 0.85rem; font-weight: bold; color: #475569; margin-bottom: 8px;">Available Specs/Colors: <strong id="selected-color-label" style="color: #2563eb;">Standard</strong></label>
+                        <div id="modal-colors-container" style="display: flex; flex-wrap: wrap; gap: 10px;"></div>
+                    </div>
+
+                    <div style="margin-bottom: 20px;" id="sizes-section">
+                        <label id="variant-label" style="display: block; font-size: 0.85rem; font-weight: bold; color: #475569; margin-bottom: 6px;">Select Size / Format:</label>
+                        <div id="modal-sizes-container" style="display: flex; flex-wrap: wrap; gap: 8px;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div style="background: #f8fafc; padding: 20px 30px; border-top: 1px solid #e2e8f0;">
+                <h3 style="margin: 0 0 15px 0; font-size: 1.1rem; color: #1e293b;">Ratings & Reviews</h3>
+                
+                <div style="background: #fff; padding: 15px; border-radius: 8px; border: 1px solid #e2e8f0; margin-bottom: 15px;">
+                    <h4 style="margin: 0 0 10px 0; font-size: 0.9rem; color: #334155;">Write a Review</h4>
+                    <div style="display: flex; gap: 10px; margin-bottom: 10px;">
+                        <select id="reviewRating" style="padding: 6px; border-radius: 4px; border: 1px solid #cbd5e1;">
+                            <option value="5">5 ★★★★★ (Excellent)</option>
+                            <option value="4">4 ★★★★☆ (Good)</option>
+                            <option value="3">3 ★★★☆☆ (Average)</option>
+                            <option value="2">2 ★★☆☆☆ (Poor)</option>
+                            <option value="1">1 ★☆☆☆☆ (Bad)</option>
+                        </select>
+                    </div>
+                    <textarea id="reviewComment" placeholder="Describe your experience with this product..." style="width: 100%; padding: 8px 12px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 0.9rem; height: 50px; box-sizing: border-box; resize: none;"></textarea>
+                    <button onclick="submitProductReview()" class="btn btn-sm btn-primary" style="margin-top: 8px; padding: 6px 14px; background: #2563eb; color: #fff; border: none; border-radius: 4px; cursor: pointer; font-weight: bold;">Post Review</button>
+                </div>
+
+                <div id="modalReviewsList" style="max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px;"></div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        let cart = [];
+        let currentModalProductId = null;
+        let lastCheckoutData = null;
+
+        function filterProducts() {
+            const searchQuery = document.getElementById("product-search").value.toLowerCase().trim();
+            const rows = document.querySelectorAll(".product-row");
+
+            rows.forEach(row => {
+                const rowText = row.innerText.toLowerCase();
+                row.style.display = rowText.includes(searchQuery) ? "" : "none";
+            });
+        }
+
+        function filterProductsDropdown() {
+            const selectedCategory = document.getElementById("category-filter").value;
+            window.location.href = `/?category=${encodeURIComponent(selectedCategory)}&sub=All`;
+        }
+
+        function selectCategoryTab(evt, categoryName) {
+            window.location.href = `/?category=${encodeURIComponent(categoryName)}&sub=All`;
+        }
+
+        async function modifyServerStock(productId, delta) {
+            try {
+                const response = await fetch("/update-stock", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ id: productId, delta: delta })
+                });
+                const data = await response.json();
+                if (!data.success) {
+                    alert(data.error || "Stock update failed");
+                    return null;
+                }
+                return data.new_stock;
+            } catch (err) {
+                console.error("Error updating stock:", err);
+                return null;
+            }
+        }
+
+        function updateRowStockDisplay(id, newStock) {
+            const stockBadge = document.getElementById(`stock-badge-${id}`);
+            if (stockBadge) {
+                if (newStock <= 0) {
+                    stockBadge.className = "stock-badge low-stock";
+                    stockBadge.style.color = "#dc2626";
+                    stockBadge.innerText = "0 (Out)";
+                } else if (newStock <= 5) {
+                    stockBadge.className = "stock-badge low-stock";
+                    stockBadge.style.color = "";
+                    stockBadge.innerText = `${newStock} (Low)`;
+                } else {
+                    stockBadge.className = "stock-badge normal-stock";
+                    stockBadge.style.color = "";
+                    stockBadge.innerText = `${newStock} Left`;
+                }
+            }
+            
+            const option = document.querySelector(`#item-select option[value="${id}"]`);
+            if (option) {
+                let currentText = option.innerText;
+                option.innerText = currentText.replace(/\(Stock: \d+\)/, `(Stock: ${newStock})`);
+                option.setAttribute("data-stock", newStock);
+            }
+        }
+
+        async function addToCart(id, name, price, stock, imgUrl) {
+            const option = document.querySelector(`#item-select option[value="${id}"]`);
+            const currentStock = option ? parseInt(option.getAttribute("data-stock")) : stock;
+
+            if (currentStock <= 0) {
+                alert("⚠️ Item is currently out of stock!");
+                return;
+            }
+
+            const newStock = await modifyServerStock(id, 1);
+            if (newStock === null) return;
+
+            updateRowStockDisplay(id, newStock);
+            const select = document.getElementById("item-select");
+            select.value = id;
+
+            let existingItem = cart.find(i => i.id === String(id));
+            if (existingItem) {
+                existingItem.qty += 1;
+            } else {
+                cart.push({ id: String(id), name: name, price: parseFloat(price), qty: 1, maxStock: newStock, imgUrl: imgUrl });
+            }
+
+            renderCart();
+        }
+
+        async function addToCartManual() {
+            const select = document.getElementById("item-select");
+            const id = select.value;
+            const selectedOption = select.options[select.selectedIndex];
+            const name = selectedOption.getAttribute("data-name");
+            const price = parseFloat(selectedOption.getAttribute("data-price"));
+            const currentStock = parseInt(selectedOption.getAttribute("data-stock"));
+            const imgUrl = selectedOption.getAttribute("data-img");
+
+            if (currentStock <= 0) {
+                alert("⚠️ Item is currently out of stock!");
+                return;
+            }
+
+            const newStock = await modifyServerStock(id, 1);
+            if (newStock === null) return;
+
+            updateRowStockDisplay(id, newStock);
+
+            let existingItem = cart.find(i => i.id === String(id));
+            if (existingItem) {
+                existingItem.qty += 1;
+            } else {
+                cart.push({ id: String(id), name: name, price: price, qty: 1, maxStock: newStock, imgUrl: imgUrl });
+            }
+
+            renderCart();
+        }
+
+        async function updateCartQty(index, newQty) {
+            newQty = parseInt(newQty);
+            const item = cart[index];
+            const diff = newQty - item.qty;
+
+            if (isNaN(newQty) || newQty <= 0) {
+                await removeFromCart(index);
+                return;
+            }
+
+            const newStock = await modifyServerStock(item.id, diff);
+            if (newStock === null) return;
+
+            updateRowStockDisplay(item.id, newStock);
+            item.qty = newQty;
+            renderCart();
+        }
+
+        async function removeFromCart(index) {
+            const item = cart[index];
+            const newStock = await modifyServerStock(item.id, -item.qty);
+            if (newStock !== null) {
+                updateRowStockDisplay(item.id, newStock);
+            }
+
+            cart.splice(index, 1);
+            renderCart();
+        }
+
+        function renderCart() {
+            const tbody = document.getElementById("cart-body");
+            if (!tbody) return;
+            tbody.innerHTML = "";
+            
+            if (cart.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="4" class="text-center text-muted">Cart is empty</td></tr>`;
+                return;
+            }
+
+            cart.forEach((item, index) => {
+                const tr = document.createElement("tr");
+                tr.innerHTML = `
+                    <td>
+                        <div class="cart-item-flex" style="display:flex; align-items:center; gap:8px;">
+                            <img src="${item.imgUrl}" class="cart-thumb" style="width:30px; height:30px; object-fit:cover; border-radius:4px;">
+                            <div><strong>${item.name}</strong></div>
+                        </div>
+                    </td>
+                    <td>
+                        <div class="cart-qty-ctrl">
+                            <button type="button" onclick="updateCartQty(${index}, ${item.qty - 1})">-</button>
+                            <input type="number" value="${item.qty}" min="1" max="${item.maxStock + item.qty}" onchange="updateCartQty(${index}, this.value)" style="width:40px; text-align:center;">
+                            <button type="button" onclick="updateCartQty(${index}, ${item.qty + 1})">+</button>
+                        </div>
+                    </td>
+                    <td>₹${(item.price * item.qty).toFixed(2)}</td>
+                    <td><button type="button" onclick="removeFromCart(${index})" class="btn-sm">❌</button></td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        function togglePaymentFields(mode) {
+            document.getElementById("upi-fields").style.display = (mode === 'upi') ? "block" : "none";
+            document.getElementById("card-fields").style.display = (mode === 'card') ? "block" : "none";
+        }
+
+        function processCheckout() {
+            if (cart.length === 0) {
+                alert("Your cart is empty!");
+                return;
+            }
+
+            const cName = document.getElementById("cust-name").value.trim() || "Walk-in Customer";
+            const cPhone = document.getElementById("cust-phone").value.trim() || "N/A";
+            const selectedPayMode = document.querySelector('input[name="pay-mode"]:checked').value;
+
+            if(selectedPayMode.includes('UPI')) {
+                const upiVal = document.getElementById("upi-mobile").value.trim();
+                if(!upiVal) {
+                    alert("Please enter the UPI Mobile Number or VPA ID!");
+                    return;
+                }
+            }
+
+            if(selectedPayMode.includes('Card')) {
+                const cardNum = document.getElementById("card-number").value.trim();
+                const cardExp = document.getElementById("card-expiry").value.trim();
+                const cardCvv = document.getElementById("card-cvv").value.trim();
+                if(!cardNum || !cardExp || !cardCvv) {
+                    alert("Please fill out complete Credit/Debit Card details!");
+                    return;
+                }
+            }
+
+            fetch("/calculate", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ 
+                    items: cart, 
+                    cust_name: cName, 
+                    cust_phone: cPhone,
+                    payment_mode: selectedPayMode
+                })
+            })
+            .then(res => res.json())
+            .then(data => {
+                if (data.receipt_id) {
+                    lastCheckoutData = data;
+                    document.getElementById("payment-section").style.display = "block";
+                    document.getElementById("payment-section").scrollIntoView({ behavior: 'smooth' });
+                } else {
+                    alert(data.error || "Checkout failed");
+                }
+            })
+            .catch(err => {
+                console.error("Checkout error:", err);
+                alert("An error occurred during checkout.");
+            });
+        }
+
+        function changePaymentMode() {
+            document.getElementById("invoice-receipt").style.display = "none";
+            document.getElementById("payment-section").style.display = "block";
+            document.getElementById("payment-section").scrollIntoView({ behavior: 'smooth' });
+        }
+
+        function openStaffTransactionsModal() {
+            fetch("/staff/receipts")
+                .then(res => res.json())
+                .then(data => {
+                    const tbody = document.getElementById("staff-receipts-table-body");
+                    tbody.innerHTML = "";
+                    if(data.receipts && data.receipts.length > 0) {
+                        data.receipts.forEach(r => {
+                            const tr = document.createElement("tr");
+                            tr.style.borderBottom = "1px solid #f1f5f9";
+                            tr.innerHTML = `
+                                <td style="padding: 10px; font-weight: bold;">#${r.id}</td>
+                                <td style="padding: 10px;">
+                                    <strong style="color: #1e293b;">${r.customer_name || 'Walk-in'}</strong><br/>
+                                    <span style="font-size: 0.8rem; color: #64748b;">📞 ${r.customer_phone || 'N/A'}</span>
+                                </td>
+                                <td style="padding: 10px;"><span style="background: #eff6ff; color: #2563eb; padding: 3px 8px; border-radius: 4px; font-size: 0.8rem; font-weight: bold;">${r.payment_mode || 'Cash (Offline)'}</span></td>
+                                <td style="padding: 10px; font-size: 0.85rem; color: #334155; max-width: 300px;">${r.items_summary}</td>
+                                <td style="padding: 10px; font-weight: bold; color: #16a34a;">₹${r.grand_total.toFixed(2)}</td>
+                                <td style="padding: 10px; text-align: center;">
+                                    <a href="/receipt/${r.id}/pdf" style="background: #2563eb; color: #fff; padding: 4px 10px; border-radius: 4px; text-decoration: none; font-size: 0.8rem; font-weight: bold;">📥 PDF</a>
+                                </td>
+                            `;
+                            tbody.appendChild(tr);
+                        });
+                    } else {
+                        tbody.innerHTML = `<tr><td colspan="6" style="text-align: center; padding: 20px; color: #64748b;">No transactions recorded yet.</td></tr>`;
+                    }
+                    document.getElementById("staffTransactionsModal").style.display = "flex";
+                });
+        }
+
+        function closeStaffTransactionsModal() {
+            document.getElementById("staffTransactionsModal").style.display = "none";
+        }
+
+        function confirmPaymentAndGenerateReceipt() {
+            if (!lastCheckoutData) return;
+
+            const selectedPayMode = document.querySelector('input[name="pay-mode"]:checked').value;
+            const cName = document.getElementById("cust-name").value.trim() || "Walk-in Customer";
+            const cPhone = document.getElementById("cust-phone").value.trim() || "N/A";
+
+            let payDetailSummary = "";
+            if(selectedPayMode.includes('UPI')) {
+                payDetailSummary = "UPI ID/Mobile: " + document.getElementById("upi-mobile").value.trim();
+            } else if(selectedPayMode.includes('Card')) {
+                let fullCard = document.getElementById("card-number").value.trim();
+                let maskedCard = fullCard.length > 4 ? "**** **** **** " + fullCard.slice(-4) : "****";
+                payDetailSummary = "Card Ending in: " + maskedCard;
+            } else {
+                payDetailSummary = "Cash Tendered (Offline)";
+            }
+
+            let itemsHtml = `
+                <table class="receipt-table" style="width: 100%; border-collapse: collapse; margin-top: 10px;">
+                    <thead>
+                        <tr style="border-bottom: 1px solid #cbd5e1;">
+                            <th style="text-align: left; padding: 6px;">Item</th>
+                            <th style="text-align: center; padding: 6px;">Qty</th>
+                            <th style="text-align: right; padding: 6px;">Price</th>
+                            <th style="text-align: right; padding: 6px;">Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+            `;
+
+            cart.forEach(item => {
+                itemsHtml += `
+                    <tr style="border-bottom: 1px solid #f1f5f9;">
+                        <td style="padding: 6px; text-align: left;">
+                            <div style="display: flex; align-items: center; gap: 6px;">
+                                <img src="${item.imgUrl}" style="width: 24px; height: 24px; object-fit: cover; border-radius: 4px;">
+                                <span>${item.name}</span>
+                            </div>
+                        </td>
+                        <td style="padding: 6px; text-align: center;">${item.qty}</td>
+                        <td style="padding: 6px; text-align: right;">₹${item.price.toFixed(2)}</td>
+                        <td style="padding: 6px; text-align: right;">₹${(item.price * item.qty).toFixed(2)}</td>
+                    </tr>
+                `;
+            });
+
+            itemsHtml += `</tbody></table>`;
+
+            document.getElementById("receipt-date").innerText = new Date().toLocaleString();
+            document.getElementById("rec-cust-name").innerText = cName;
+            document.getElementById("rec-cust-phone").innerText = cPhone;
+            document.getElementById("rec-pay-mode").innerText = selectedPayMode;
+            
+            if(payDetailSummary) {
+                document.getElementById("rec-pay-detail-row").style.display = "block";
+                document.getElementById("rec-pay-detail-val").innerText = payDetailSummary;
+            }
+
+            document.getElementById("receipt-items-list").innerHTML = itemsHtml;
+            document.getElementById("subtotal").innerText = lastCheckoutData.subtotal;
+            document.getElementById("cgst").innerText = lastCheckoutData.cgst;
+            document.getElementById("sgst").innerText = lastCheckoutData.sgst;
+            document.getElementById("grand-total").innerText = lastCheckoutData.grand_total;
+            
+            document.getElementById("payment-section").style.display = "none";
+            const receiptBox = document.getElementById("invoice-receipt");
+            receiptBox.style.display = "block";
+
+            let downloadBtnContainer = document.getElementById("dynamic-pdf-download-container");
+            if (!downloadBtnContainer) {
+                downloadBtnContainer = document.createElement("div");
+                downloadBtnContainer.id = "dynamic-pdf-download-container";
+                downloadBtnContainer.style.marginTop = "10px";
+                receiptBox.appendChild(downloadBtnContainer);
+            }
+            downloadBtnContainer.innerHTML = `
+                <a href="/receipt/${lastCheckoutData.receipt_id}/pdf" class="btn btn-primary" style="display: block; text-align: center; text-decoration: none; padding: 10px; background-color: #2563eb; color: white; border-radius: 4px; font-weight: bold;">
+                    📥 Download Official PDF Receipt
+                </a>
+            `;
+
+            receiptBox.scrollIntoView({ behavior: 'smooth' });
+        }
+
+        function handleOutOfStock() {
+            alert("⚠️ Item is currently out of stock!");
+        }
+
+        function openProductModal(id, name, price, stock, imgUrl, category, colors, sizes) {
+            currentModalProductId = id;
+
+            const colorList = colors ? colors.split(",").map(c => c.trim()) : ["Standard"];
+            let activeImage = imgUrl;
+            let activeColorName = colorList[0];
+
+            document.getElementById("modal-img").src = activeImage;
+            document.getElementById("modal-category").innerText = category;
+            document.getElementById("modal-title").innerText = name;
+            document.getElementById("modal-price").innerText = `₹${parseFloat(price).toFixed(2)}`;
+            document.getElementById("modal-stock").innerText = stock > 0 ? `✔ ${stock} units available in stock` : "❌ Out of Stock";
+            document.getElementById("selected-color-label").innerText = activeColorName;
+
+            const colorContainer = document.getElementById("modal-colors-container");
+            colorContainer.innerHTML = "";
+            colorList.forEach((colorKey, idx) => {
+                let thumbWrapper = document.createElement("div");
+                thumbWrapper.style.cssText = `width: 60px; height: 60px; border: 2px solid ${idx === 0 ? '#2563eb' : '#cbd5e1'}; border-radius: 6px; overflow: hidden; cursor: pointer; background: #f8fafc; display: flex; align-items: center; justify-content: center;`;
+                
+                let thumbImg = document.createElement("img");
+                thumbImg.src = imgUrl;
+                thumbImg.style.cssText = `width: 100%; height: 100%; object-fit: cover;`;
+                thumbWrapper.appendChild(thumbImg);
+
+                thumbWrapper.onclick = function() {
+                    Array.from(colorContainer.children).forEach(child => { child.style.border = "2px solid #cbd5e1"; });
+                    thumbWrapper.style.border = "2px solid #2563eb";
+                    document.getElementById("modal-img").src = imgUrl;
+                    document.getElementById("selected-color-label").innerText = colorKey;
+                };
+                colorContainer.appendChild(thumbWrapper);
+            });
+
+            const sizeContainer = document.getElementById("modal-sizes-container");
+            sizeContainer.innerHTML = "";
+            const sizeList = sizes ? sizes.split(",").map(s => s.trim()) : ["Standard"];
+            sizeList.forEach((sizeName, idx) => {
+                let span = document.createElement("span");
+                span.innerText = sizeName;
+                span.style.cssText = `padding: 8px 16px; border: 1px solid ${idx === 0 ? '#2563eb' : '#cbd5e1'}; background: ${idx === 0 ? '#eff6ff' : '#fff'}; color: ${idx === 0 ? '#2563eb' : '#334155'}; border-radius: 4px; font-size: 0.9rem; font-weight: 600; cursor: pointer;`;
+                span.onclick = function() {
+                    Array.from(sizeContainer.children).forEach(child => {
+                        child.style.border = "1px solid #cbd5e1"; child.style.background = "#fff"; child.style.color = "#334155";
+                    });
+                    span.style.border = "1px solid #2563eb"; span.style.background = "#eff6ff"; span.style.color = "#2563eb";
+                };
+                sizeContainer.appendChild(span);
+            });
+
+            fetchProductReviews(id);
+
+            const addBtn = document.getElementById("modal-add-btn");
+            if (stock <= 0) {
+                addBtn.innerText = "Out of Stock";
+                addBtn.style.backgroundColor = "#dc2626";
+                addBtn.onclick = function() { alert("⚠️ Item is currently out of stock!"); };
+            } else {
+                addBtn.innerText = "🛒 ADD TO CART";
+                addBtn.style.backgroundColor = "#ff9f00";
+                addBtn.onclick = function() {
+                    addToCart(id, name, price, stock, document.getElementById("modal-img").src);
+                    closeProductModal();
+                };
+            }
+
+            document.getElementById("productModal").style.display = "flex";
+        }
+
+        function fetchProductReviews(productId) {
+            fetch(`/api/product/${productId}`)
+                .then(res => res.json())
+                .then(data => {
+                    const list = document.getElementById("modalReviewsList");
+                    list.innerHTML = "";
+                    if(data.reviews && data.reviews.length > 0) {
+                        document.getElementById("modalReviewCount").innerText = `(${data.reviews.length} Ratings & Reviews)`;
+                        data.reviews.forEach(rev => {
+                            const div = document.createElement("div");
+                            div.style.cssText = "background: #fff; padding: 10px 14px; border-radius: 6px; border: 1px solid #e2e8f0; font-size: 0.85rem;";
+                            div.innerHTML = `<div style="display: flex; justify-content: space-between; margin-bottom: 4px;"><strong style="color: #1e293b;">${rev.username}</strong><span style="background: #388e3c; color: #fff; padding: 1px 6px; border-radius: 3px; font-size: 0.75rem;">${rev.rating} ★</span></div><p style="margin: 0; color: #475569;">${rev.comment}</p>`;
+                            list.appendChild(div);
+                        });
+                    } else {
+                        document.getElementById("modalReviewCount").innerText = "(No reviews yet)";
+                        list.innerHTML = '<p style="color: #64748b; font-size: 0.85rem; margin: 0;">Be the first to review this product!</p>';
+                    }
+                });
+        }
+
+        function submitProductReview() {
+            if(!currentModalProductId) return;
+            const rating = document.getElementById("reviewRating").value;
+            const comment = document.getElementById("reviewComment").value;
+
+            fetch(`/api/product/${currentModalProductId}/review`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ rating, comment })
+            })
+            .then(res => res.json())
+            .then(data => {
+                if(data.success) {
+                    document.getElementById("reviewComment").value = "";
+                    fetchProductReviews(currentModalProductId);
+                } else {
+                    alert(data.error || "Failed to submit review");
+                }
+            });
+        }
+
+        function closeProductModal() {
+            document.getElementById("productModal").style.display = "none";
+        }
+
+        window.onclick = function(event) {
+            const modal = document.getElementById("productModal");
+            const staffModal = document.getElementById("staffTransactionsModal");
+            if (event.target === modal) {
+                closeProductModal();
+            }
+            if (event.target === staffModal) {
+                closeStaffTransactionsModal();
+            }
+        }
+    </script>
+</body>
+</html>

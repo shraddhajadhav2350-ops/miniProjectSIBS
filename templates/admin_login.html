@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Portal Login | Smart Store</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        body.auth-body {
+            background-color: #1e293b;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+        }
+        .auth-card {
+            background: #ffffff;
+            padding: 30px 40px;
+            border-radius: 12px;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.2);
+            width: 100%;
+            max-width: 420px;
+        }
+        .auth-tabs {
+            display: flex;
+            justify-content: space-around;
+            border-bottom: 2px solid #e2e8f0;
+            margin-bottom: 25px;
+        }
+        .auth-tab {
+            padding: 10px 8px;
+            font-weight: bold;
+            color: #64748b;
+            text-decoration: none;
+            cursor: pointer;
+            border-bottom: 3px solid transparent;
+            margin-bottom: -2px;
+            font-size: 0.95rem;
+            transition: color 0.2s;
+        }
+        .auth-tab.active {
+            color: #2563eb;
+            border-bottom: 3px solid #2563eb;
+        }
+        .auth-group {
+            margin-bottom: 20px;
+            text-align: left;
+        }
+        .auth-group label {
+            display: block;
+            margin-bottom: 6px;
+            font-weight: 500;
+            color: #334155;
+            font-size: 0.9rem;
+        }
+        .auth-group input {
+            width: 100%;
+            padding: 10px 12px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            font-size: 0.95rem;
+            box-sizing: border-box;
+        }
+        .auth-group input:focus {
+            border-color: #2563eb;
+            outline: none;
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+        }
+        .btn-login {
+            width: 100%;
+            padding: 12px;
+            background-color: #2563eb;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            font-weight: bold;
+            font-size: 1rem;
+            cursor: pointer;
+            margin-top: 5px;
+            transition: background-color 0.2s;
+        }
+        .btn-login:hover {
+            background-color: #1d4ed8;
+        }
+        .auth-error {
+            color: #dc2626;
+            background-color: #fee2e2;
+            padding: 10px;
+            border-radius: 6px;
+            font-size: 0.85rem;
+            margin-bottom: 15px;
+            text-align: center;
+        }
+        .auth-helper-text {
+            text-align: center;
+            margin-top: 20px;
+            font-size: 0.8rem;
+            color: #64748b;
+            line-height: 1.4;
+        }
+    </style>
+</head>
+<body class="auth-body">
+
+    <div class="auth-card">
+        <!-- 3-Way Portal Navigation Tabs matching the picture's design -->
+        <div class="auth-tabs">
+            <a href="/login" class="auth-tab {% if request.path == '/login' %}active{% endif %}">Staff Login</a>
+            <a href="/user-login" class="auth-tab {% if request.path == '/user-login' %}active{% endif %}">User Login</a>
+            <a href="/admin-login" class="auth-tab {% if request.path == '/admin-login' %}active{% endif %}">Admin Login</a>
+        </div>
+
+        {% if error %}
+            <div class="auth-error">{{ error }}</div>
+        {% endif %}
+
+        {% if request.path == '/admin-login' %}
+            <form action="/admin-login" method="POST">
+                <div class="auth-group">
+                    <label>Admin Username:</label>
+                    <input type="text" name="username" required autocomplete="username" autofocus placeholder="e.g. admin">
+                </div>
+                <div class="auth-group">
+                    <label>Password:</label>
+                    <input type="password" name="password" required autocomplete="current-password" placeholder="••••••••">
+                </div>
+                <button type="submit" class="btn-login">Login</button>
+                <div class="auth-helper-text">
+                    Protected Administrator Control Portal
+                </div>
+            </form>
+
+        {% elif request.path == '/user-login' %}
+            <form action="/user-login" method="POST">
+                <div class="auth-group">
+                    <label>User Username:</label>
+                    <input type="text" name="username" required autocomplete="username" autofocus placeholder="e.g. storeuser1">
+                </div>
+                <div class="auth-group">
+                    <label>Password:</label>
+                    <input type="password" name="password" required autocomplete="current-password" placeholder="••••••••">
+                </div>
+                <button type="submit" class="btn-login">Login</button>
+                <div class="auth-helper-text">
+                    Customer & Store User Access Portal
+                </div>
+            </form>
+
+        {% else %}
+            <form action="/login" method="POST">
+                <div class="auth-group">
+                    <label>Staff Username:</label>
+                    <input type="text" name="username" required autocomplete="username" autofocus placeholder="e.g. storestaff1">
+                </div>
+                <div class="auth-group">
+                    <label>Password:</label>
+                    <input type="password" name="password" required autocomplete="current-password" placeholder="••••••••">
+                </div>
+                <button type="submit" class="btn-login">Login</button>
+                <div class="auth-helper-text">
+                    Valid Accounts: <strong>storestaff1</strong> to <strong>storestaff4</strong><br>(Passwords: staff1 - staff4)
+                </div>
+            </form>
+        {% endif %}
+    </div>
+
+</body>
+</html>
